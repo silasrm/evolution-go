@@ -62,6 +62,9 @@ services:
     volumes:
       - evolution_data:/app/dbdata
       - evolution_logs:/app/logs
+      # O app lê /app/.env automaticamente na inicialização (mesmo comportamento do build local).
+      # Crie o .env ao lado deste compose; as variáveis de 'environment' acima têm precedência.
+      - ./.env:/app/.env:ro
     networks:
       - evolution_network
     depends_on:

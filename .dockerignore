@@ -2,6 +2,12 @@
 .git
 .gitignore
 
+# Environment (nunca embutir segredos na imagem)
+.env
+.env.bak
+.env.*
+!.env.example
+
 # Documentation
 README.md
 # docs/ - Mantido porque docs/docs.go é necessário para o build (gerado pelo swagger)

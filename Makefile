@@ -55,13 +55,28 @@ build-linux: ## Compila para Linux
 	GOOS=linux GOARCH=amd64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o $(BUILD_DIR)/$(APP_NAME)-linux-amd64 $(MAIN_PATH)
 	@echo "$(GREEN)✅ Build Linux completo$(NC)"
 
+# Toolchain C cruzada usada no build Linux ARM64 (CGO é obrigatório por causa do webp).
+# Em hosts Linux ARM64 usa o gcc nativo; nos demais procura um cross-compiler instalado.
+ARM64_CC ?= $(shell if [ "$$(uname -s)" = "Linux" ] && uname -m | grep -qE '^(aarch64|arm64)$$'; then echo gcc; elif command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then echo aarch64-linux-gnu-gcc; elif command -v aarch64-unknown-linux-gnu-gcc >/dev/null 2>&1; then echo aarch64-unknown-linux-gnu-gcc; else echo aarch64-linux-gnu-gcc; fi)
+
+build-linux-arm64: ## Compila para Linux ARM64 (requer cross-compiler C: ARM64_CC)
+	@echo "$(GREEN)🔨 Compilando para Linux ARM64...$(NC)"
+	@mkdir -p $(BUILD_DIR)
+	@command -v $(ARM64_CC) >/dev/null 2>&1 || { \
+		echo "$(RED)❌ Cross-compiler C '$(ARM64_CC)' não encontrado.$(NC)"; \
+		echo "$(YELLOW)   CGO é obrigatório (webp). Instale:\n   Linux:  sudo apt-get install gcc-aarch64-linux-gnu\n   macOS:  brew install messense/macos-cross-toolchains/aarch64-unknown-linux-gnu\n   Ou passe o caminho: make build-linux-arm64 ARM64_CC=/caminho/do/gcc\n   Alternativa sem toolchain local: docker buildx build --platform linux/arm64 $(NC)"; \
+		exit 1; \
+	}
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=1 CC=$(ARM64_CC) $(GO) build $(GOFLAGS) $(LDFLAGS) -o $(BUILD_DIR)/$(APP_NAME)-linux-arm64 $(MAIN_PATH)
+	@echo "$(GREEN)✅ Build Linux ARM64 completo: $(BUILD_DIR)/$(APP_NAME)-linux-arm64$(NC)"
+
 build-windows: ## Compila para Windows
 	@echo "$(GREEN)🔨 Compilando para Windows...$(NC)"
 	@mkdir -p $(BUILD_DIR)
 	GOOS=windows GOARCH=amd64 $(GO) build $(GOFLAGS) $(LDFLAGS) -o $(BUILD_DIR)/$(APP_NAME)-windows-amd64.exe $(MAIN_PATH)
 	@echo "$(GREEN)✅ Build Windows completo$(NC)"
 
-build-all: build build-linux build-windows ## Compila para todas as plataformas
+build-all: build build-linux build-linux-arm64 build-windows ## Compila para todas as plataformas
 	@echo "$(GREEN)✅ Todos os builds completos$(NC)"
 
 install: build ## Compila e instala no GOPATH

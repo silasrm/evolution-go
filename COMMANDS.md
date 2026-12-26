@@ -23,7 +23,13 @@ make watch
 # Compilar a aplicação
 make build
 
-# Compilar para todas as plataformas (Linux, Windows, macOS)
+# Compilar para Linux (amd64)
+make build-linux
+
+# Compilar para Linux ARM64 (requer cross-compiler C, veja abaixo)
+make build-linux-arm64
+
+# Compilar para todas as plataformas (Linux amd64/arm64, Windows)
 make build-all
 
 # Instalar no GOPATH

@@ -331,11 +331,8 @@ func initPostgresAuthDB(config *config.Config) (*sql.DB, error) {
 // @description Evolution GO - whatsmeow
 func main() {
 	flag.Parse()
-	if *devMode {
-		err := godotenv.Load(".env")
-		if err != nil {
-			log.Fatal(err)
-		}
+	if err := godotenv.Load(".env"); err != nil && *devMode {
+		log.Fatal(err)
 	}
 
 	cfg := config.Load()

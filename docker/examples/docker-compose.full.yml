@@ -7,6 +7,9 @@ services:
     restart: unless-stopped
     ports:
       - "4000:4000"
+    volumes:
+      # O app lê /app/.env automaticamente na inicialização (mesmo comportamento do build local).
+      - ./.env:/app/.env:ro
     environment:
       # Servidor
       SERVER_PORT: 4000

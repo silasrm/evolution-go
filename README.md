@@ -58,6 +58,7 @@ Evolution Go is one of the messaging engines maintained by Evolution Foundation.
 ```bash
 git clone https://github.com/evolution-foundation/evolution-go.git
 cd evolution-go
+cp .env.example .env   # Docker tambem le o .env via mount em /app/.env
 make docker-build
 make docker-run
 ```
@@ -76,11 +77,40 @@ make dev
 
 > Run `make help` to see all available commands. See [COMMANDS.md](./COMMANDS.md) for detailed workflows.
 
+### Build
+
+The binary reads the `.env` file from the current working directory automatically — for `make dev`, `make run`, `make build`/`make install` and the installed binary alike. The `-dev` flag only makes a missing `.env` fatal; without it, existing environment variables keep working.
+
+```bash
+make build              # native binary -> build/evolution-go
+make install            # installs to GOPATH bin
+make build-linux        # Linux amd64
+make build-linux-arm64  # Linux arm64 (see note below)
+make build-windows      # Windows amd64
+make build-all          # all of the above
+```
+
+**Linux ARM64 note:** the `webp` dependency requires CGO, so cross-compiling needs a C cross-toolchain (the Makefile picks `ARM64_CC` automatically):
+
+```bash
+# Linux (amd64 host)
+sudo apt-get install gcc-aarch64-linux-gnu
+make build-linux-arm64
+
+# macOS
+brew install messense/macos-cross-toolchains/aarch64-unknown-linux-gnu
+make build-linux-arm64 ARM64_CC=aarch64-unknown-linux-gnu-gcc
+```
+
+On an ARM64 Linux host the native `gcc` is used. Docker builds already produce multi-arch images (`linux/amd64`, `linux/arm64`) via buildx.
+
 ---
 
 ## Configuration
 
 Create a `.env` file:
+
+The same `.env` is loaded both for local builds (`make`, standalone binary) and inside Docker — the container mounts it at `/app/.env` (see `docker/examples/docker-compose.yml`). Values set directly in the process/container environment take precedence over the file.
 
 ```env
 # Server
