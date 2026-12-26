@@ -42,6 +42,7 @@ Bem-vindo à documentação oficial do Evolution GO! Aqui você encontrará guia
 
 ### Deploy em Produção
 - [Deploy com Docker](./deploy-producao/docker-deployment.md)
+- [Instalação Standalone (sem Docker, inclui ARM64)](./deploy-producao/standalone-installation.md)
 - [Segurança e compliance](./deploy-producao/security.md)
 - [Escalabilidade](./conceitos-core/architecture.md)
 
@@ -107,6 +108,7 @@ Guias para colocar o Evolution GO em produção.
 | Documento | Descrição |
 |-----------|-----------|
 | [**Deploy com Docker**](./deploy-producao/docker-deployment.md) | Docker Compose, Swarm, Kubernetes |
+| [**Instalação Standalone**](./deploy-producao/standalone-installation.md) | Binário nativo, cross-compile ARM64, Supervisor, systemd |
 | [**Segurança**](./deploy-producao/security.md) | SSL/TLS, API Keys, Firewall, Hardening |
 
 ### 💻 Desenvolvimento
