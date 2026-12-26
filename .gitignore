@@ -7,3 +7,7 @@ coverage.*
 .idea/
 .vscode/
 .DS_Store
+
+# Binario pre-compilado na raiz (nao versionar)
+evolution-go
+.env.bak
