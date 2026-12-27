@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Evolution GO — Telemetria de Mensagens</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --card:#171a21; --border:#252a34; --text:#e6e8ee; --muted:#8b93a4; --accent:#4c8dff; --ok:#2ecc71; --warn:#f1c40f; --err:#e74c3c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:18px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header .spacer { flex:1; }
+  main { padding:20px 24px; display:grid; gap:16px; max-width:1400px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; }
+  label { font-size:12px; color:var(--muted); display:block; margin-bottom:4px; }
+  input, select, button { font:inherit; color:var(--text); background:#11141a; border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
+  input:focus, select:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  button { cursor:pointer; background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.secondary { background:transparent; border-color:var(--border); color:var(--text); font-weight:500; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  .grow { flex:1; min-width:180px; }
+  .banner { padding:12px 14px; border-radius:8px; font-size:14px; display:none; }
+  .banner.warn { display:block; background:rgba(241,196,15,.12); border:1px solid rgba(241,196,15,.4); color:#f6e58d; }
+  .banner.err { display:block; background:rgba(231,76,60,.12); border:1px solid rgba(231,76,60,.4); color:#f5b7b1; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .stat .label { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .stat .value { font-size:24px; font-weight:700; margin-top:4px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); white-space:nowrap; }
+  th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  td.err { color:#f5b7b1; max-width:260px; overflow:hidden; text-overflow:ellipsis; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; border:1px solid var(--border); }
+  .pill.INBOUND { background:rgba(76,141,255,.15); border-color:rgba(76,141,255,.4); color:#9ec1ff; }
+  .pill.OUTBOUND { background:rgba(46,204,113,.12); border-color:rgba(46,204,113,.4); color:#82e0aa; }
+  .pill.Failed { background:rgba(231,76,60,.15); border-color:rgba(231,76,60,.4); color:#f5b7b1; }
+  .table-wrap { overflow:auto; }
+  .muted { color:var(--muted); font-size:12px; }
+  .pager { display:flex; justify-content:space-between; align-items:center; gap:10px; padding-top:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Telemetria de Mensagens</h1>
+  <span class="muted">Evolution GO</span>
+  <span class="spacer"></span>
+  <a class="muted" href="/manager" style="color:var(--accent);text-decoration:none">← Voltar ao painel</a>
+</header>
+<main>
+  <div id="banner" class="banner"></div>
+
+  <div class="card">
+    <div class="row">
+      <div class="grow">
+        <label for="apikey">API Key da instância</label>
+        <input id="apikey" type="password" placeholder="apikey (token da instância)" autocomplete="off" />
+      </div>
+      <div class="grow">
+        <label for="direction">Direção</label>
+        <select id="direction">
+          <option value="">Todas</option>
+          <option value="INBOUND">Recebidas (INBOUND)</option>
+          <option value="OUTBOUND">Enviadas (OUTBOUND)</option>
+        </select>
+      </div>
+      <div class="grow">
+        <label for="status">Status</label>
+        <select id="status">
+          <option value="">Todos</option>
+          <option value="Received">Received</option>
+          <option value="Sent">Sent</option>
+          <option value="Delivered">Delivered</option>
+          <option value="Read">Read</option>
+          <option value="Failed">Failed</option>
+        </select>
+      </div>
+      <div>
+        <label for="from">De</label>
+        <input id="from" type="date" />
+      </div>
+      <div>
+        <label for="to">Até</label>
+        <input id="to" type="date" />
+      </div>
+      <button id="btnLoad">Carregar</button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Total</div><div class="value" id="s-total">–</div></div>
+    <div class="stat"><div class="label">Recebidas</div><div class="value" id="s-inbound">–</div></div>
+    <div class="stat"><div class="label">Enviadas</div><div class="value" id="s-outbound">–</div></div>
+    <div class="stat"><div class="label">Entregues</div><div class="value" id="s-delivered">–</div></div>
+    <div class="stat"><div class="label">Lidas</div><div class="value" id="s-read">–</div></div>
+    <div class="stat"><div class="label">Falhas</div><div class="value" id="s-failed">–</div></div>
+    <div class="stat"><div class="label">Latência média</div><div class="value" id="s-latency">–</div></div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Quando</th>
+            <th>Direção</th>
+            <th>Status</th>
+            <th>Chat</th>
+            <th>Remetente</th>
+            <th>Tipo</th>
+            <th>Grupo</th>
+            <th>Latência</th>
+            <th>Erro</th>
+          </tr>
+        </thead>
+        <tbody id="rows">
+          <tr><td colspan="9" class="muted">Informe a API key e clique em Carregar.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span class="muted" id="pageInfo"></span>
+      <div>
+        <button class="secondary" id="btnPrev">← Anterior</button>
+        <button class="secondary" id="btnNext">Próxima →</button>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+const LIMIT = 50;
+let offset = 0;
+const $ = (id) => document.getElementById(id);
+const apiKey = () => $('apikey').value.trim();
+
+function setBanner(text, type) {
+  const el = $('banner');
+  if (!text) { el.className = 'banner'; el.style.display = 'none'; el.textContent = ''; return; }
+  el.className = 'banner ' + type;
+  el.textContent = text;
+  el.style.display = 'block';
+}
+
+function buildQuery() {
+  const p = new URLSearchParams();
+  if ($('direction').value) p.set('direction', $('direction').value);
+  if ($('status').value) p.set('status', $('status').value);
+  if ($('from').value) p.set('from', $('from').value);
+  if ($('to').value) p.set('to', $('to').value);
+  p.set('limit', LIMIT);
+  p.set('offset', offset);
+  return p.toString();
+}
+
+async function request(path) {
+  const headers = {}; headers["api" + "key"] = apiKey();
+  const res = await fetch(path, { headers });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(body.error || ('HTTP ' + res.status)), { body });
+  return body;
+}
+
+function fmtDate(v) {
+  if (!v) return '–';
+  const d = new Date(v);
+  if (isNaN(d)) return v;
+  return d.toLocaleString('pt-BR');
+}
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderRows(messages) {
+  const tb = $('rows');
+  if (!messages.length) {
+    tb.innerHTML = '<tr><td colspan="9" class="muted">Nenhuma mensagem encontrada para os filtros.</td></tr>';
+    return;
+  }
+  tb.innerHTML = messages.map(m => `
+    <tr>
+      <td>${esc(fmtDate(m.created_at || m.timestamp))}</td>
+      <td><span class="pill ${esc(m.direction)}">${esc(m.direction || '–')}</span></td>
+      <td>${esc(m.status)}</td>
+      <td>${esc(m.chat_jid || m.source || '–')}</td>
+      <td>${esc(m.sender_jid || '–')}</td>
+      <td>${esc(m.message_type || '–')}</td>
+      <td>${m.is_group ? 'Sim' : 'Não'}</td>
+      <td>${m.latency_ms ? m.latency_ms + ' ms' : '–'}</td>
+      <td class="err" title="${esc(m.error || '')}">${esc(m.error || '')}</td>
+    </tr>`).join('');
+}
+
+function renderSummary(s) {
+  $('s-total').textContent = s.total;
+  $('s-inbound').textContent = s.inbound;
+  $('s-outbound').textContent = s.outbound;
+  $('s-delivered').textContent = s.delivered;
+  $('s-read').textContent = s.read;
+  $('s-failed').textContent = s.failed;
+  $('s-latency').textContent = s.avg_latency_ms ? Math.round(s.avg_latency_ms) + ' ms' : '–';
+}
+
+async function checkStatus() {
+  if (!apiKey()) { setBanner('Informe a API key da instância para consultar a telemetria.', 'warn'); return false; }
+  try {
+    const st = await request('/telemetry/status');
+    if (!st.enabled) {
+      setBanner('Telemetria desativada: ative DATABASE_SAVE_MESSAGES=true no .env e reinicie a aplicação para registrar novas mensagens recebidas e enviadas.', 'warn');
+      return false;
+    }
+    setBanner('');
+    return true;
+  } catch (e) {
+    setBanner(e.message === 'not authorized' ? 'API key inválida.' : 'Erro ao verificar status: ' + e.message, 'err');
+    return false;
+  }
+}
+
+async function load() {
+  if (!(await checkStatus())) return;
+  try {
+    const [sum, list] = await Promise.all([
+      request('/telemetry/summary?' + buildQuery()),
+      request('/telemetry/messages?' + buildQuery()),
+    ]);
+    renderSummary(sum.summary);
+    renderRows(list.data || []);
+    const from = list.total === 0 ? 0 : offset + 1;
+    const to = Math.min(offset + LIMIT, list.total);
+    $('pageInfo').textContent = `${from}–${to} de ${list.total}`;
+    $('btnPrev').disabled = offset === 0;
+    $('btnNext').disabled = offset + LIMIT >= list.total;
+  } catch (e) {
+    if (e.body && e.body.enabled === false) {
+      setBanner('Telemetria desativada: ative DATABASE_SAVE_MESSAGES=true no .env e reinicie a aplicação.', 'warn');
+      return;
+    }
+    setBanner(e.message === 'not authorized' ? 'API key inválida.' : 'Erro ao carregar: ' + e.message, 'err');
+  }
+}
+
+$('apikey').value = localStorage.getItem('evo_telemetry_apikey') || '';
+$('apikey').addEventListener('change', () => localStorage.setItem('evo_telemetry_apikey', apiKey()));
+$('btnLoad').addEventListener('click', () => { offset = 0; localStorage.setItem('evo_telemetry_apikey', apiKey()); load(); });
+$('btnPrev').addEventListener('click', () => { offset = Math.max(0, offset - LIMIT); load(); });
+$('btnNext').addEventListener('click', () => { offset += LIMIT; load(); });
+if (apiKey()) load();
+</script>
+</body>
+</html>

@@ -30,6 +30,7 @@ type Routes struct {
 	userHandler             user_handler.UserHandler
 	sendHandler             send_handler.SendHandler
 	messageHandler          message_handler.MessageHandler
+	telemetryHandler        message_handler.TelemetryHandler
 	chatHandler             chat_handler.ChatHandler
 	groupHandler            group_handler.GroupHandler
 	callHandler             call_handler.CallHandler
@@ -73,6 +74,11 @@ func (r *Routes) AssignRoutes(eng *gin.Engine) {
 
 	eng.GET("/manager", func(c *gin.Context) {
 		c.File("manager/dist/index.html")
+	})
+
+	// Página standalone de telemetria de mensagens
+	eng.GET("/telemetry", func(c *gin.Context) {
+		c.File("manager/dist/telemetry.html")
 	})
 
 	eng.GET("/server/ok", r.serverHandler.ServerOk)
@@ -156,6 +162,15 @@ func (r *Routes) AssignRoutes(eng *gin.Engine) {
 			routes.POST("/status", r.messageHandler.GetMessageStatus)
 			routes.POST("/delete", r.jidValidationMiddleware.ValidateNumberField(), r.messageHandler.DeleteMessageEveryone)
 			routes.POST("/edit", r.jidValidationMiddleware.ValidateNumberField(), r.messageHandler.EditMessage) // TODO: edit MediaMessage too
+		}
+	}
+	routes = eng.Group("/telemetry")
+	{
+		routes.Use(r.authMiddleware.Auth)
+		{
+			routes.GET("/status", r.telemetryHandler.Status)
+			routes.GET("/messages", r.telemetryHandler.List)
+			routes.GET("/summary", r.telemetryHandler.Summary)
 		}
 	}
 	routes = eng.Group("/chat")
@@ -253,6 +268,7 @@ func NewRouter(
 	userHandler user_handler.UserHandler,
 	sendHandler send_handler.SendHandler,
 	messageHandler message_handler.MessageHandler,
+	telemetryHandler message_handler.TelemetryHandler,
 	chatHandler chat_handler.ChatHandler,
 	groupHandler group_handler.GroupHandler,
 	callHandler call_handler.CallHandler,
@@ -269,6 +285,7 @@ func NewRouter(
 		userHandler:             userHandler,
 		sendHandler:             sendHandler,
 		messageHandler:          messageHandler,
+		telemetryHandler:        telemetryHandler,
 		chatHandler:             chatHandler,
 		groupHandler:            groupHandler,
 		callHandler:             callHandler,

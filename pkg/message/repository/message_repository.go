@@ -1,16 +1,42 @@
 package message_repository
 
 import (
+	"time"
+
 	message_model "github.com/evolution-foundation/evolution-go/pkg/message/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+type MessageFilter struct {
+	InstanceId string
+	Direction  string
+	Status     string
+	From       *time.Time
+	To         *time.Time
+	Limit      int
+	Offset     int
+}
+
+type MessageSummary struct {
+	Inbound      int64   `json:"inbound"`
+	Outbound     int64   `json:"outbound"`
+	Received     int64   `json:"received"`
+	Sent         int64   `json:"sent"`
+	Delivered    int64   `json:"delivered"`
+	Read         int64   `json:"read"`
+	Failed       int64   `json:"failed"`
+	Total        int64   `json:"total"`
+	AvgLatencyMs float64 `json:"avg_latency_ms"`
+}
 
 type MessageRepository interface {
 	InsertMessage(message message_model.Message) error
 	GetMessageByID(messageID string) (*message_model.Message, error)
 	DeleteAllMessages() (int64, error)
 	GetLatestMessageID(source string) (string, string, error)
+	ListMessages(filter MessageFilter) ([]message_model.Message, int64, error)
+	MessageSummary(filter MessageFilter) (MessageSummary, error)
 }
 
 type messageRepository struct {
@@ -18,7 +44,7 @@ type messageRepository struct {
 }
 
 func messageUpdateColumns(message message_model.Message) []string {
-	updates := []string{"timestamp", "status", "source"}
+	updates := []string{"timestamp", "status", "source", "updated_at"}
 	if len(message.Referral) > 0 {
 		updates = append(updates, "referral")
 	}
@@ -62,6 +88,99 @@ func (m *messageRepository) GetLatestMessageID(source string) (string, string, e
 	}
 
 	return message.MessageID, message.Timestamp, nil
+}
+
+func (m *messageRepository) buildQuery(filter MessageFilter) *gorm.DB {
+	query := m.db.Model(&message_model.Message{})
+	if filter.InstanceId != "" {
+		query = query.Where("instance_id = ?", filter.InstanceId)
+	}
+	if filter.Direction != "" {
+		query = query.Where("direction = ?", filter.Direction)
+	}
+	if filter.Status != "" {
+		query = query.Where("status = ?", filter.Status)
+	}
+	if filter.From != nil {
+		query = query.Where("created_at >= ?", *filter.From)
+	}
+	if filter.To != nil {
+		query = query.Where("created_at <= ?", *filter.To)
+	}
+	return query
+}
+
+func (m *messageRepository) ListMessages(filter MessageFilter) ([]message_model.Message, int64, error) {
+	query := m.buildQuery(filter)
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	if filter.Limit <= 0 || filter.Limit > 500 {
+		filter.Limit = 50
+	}
+
+	var messages []message_model.Message
+	err := query.Order("created_at DESC").Limit(filter.Limit).Offset(filter.Offset).Find(&messages).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return messages, total, nil
+}
+
+func (m *messageRepository) MessageSummary(filter MessageFilter) (MessageSummary, error) {
+	var summary MessageSummary
+	query := m.buildQuery(filter)
+
+	type row struct {
+		Direction string
+		Status    string
+		Total     int64
+	}
+	var rows []row
+	err := query.Select("direction, status, count(*) as total").Group("direction, status").Scan(&rows).Error
+	if err != nil {
+		return summary, err
+	}
+
+	for _, r := range rows {
+		summary.Total += r.Total
+		switch r.Direction {
+		case message_model.DirectionInbound:
+			summary.Inbound += r.Total
+		case message_model.DirectionOutbound:
+			summary.Outbound += r.Total
+		}
+		switch r.Status {
+		case "Received":
+			summary.Received += r.Total
+		case "Sent":
+			summary.Sent += r.Total
+		case "Delivered":
+			summary.Delivered += r.Total
+		case "Read":
+			summary.Read += r.Total
+		case "Failed":
+			summary.Failed += r.Total
+		}
+	}
+
+	var avg struct {
+		Avg float64
+	}
+	err = m.buildQuery(filter).
+		Where("direction = ? AND latency_ms > 0", message_model.DirectionOutbound).
+		Select("COALESCE(AVG(latency_ms), 0) as avg").
+		Scan(&avg).Error
+	if err != nil {
+		return summary, err
+	}
+	summary.AvgLatencyMs = avg.Avg
+
+	return summary, nil
 }
 
 func NewMessageRepository(db *gorm.DB) MessageRepository {

@@ -131,6 +131,13 @@ type MyClient struct {
 	passkeyCeremony    *ceremony.Store
 }
 
+func (mycli *MyClient) currentInstanceId() string {
+	if mycli == nil || mycli.Instance == nil {
+		return ""
+	}
+	return mycli.Instance.Id
+}
+
 func (mycli *MyClient) persistMessageAsync(message message_model.Message) {
 	if mycli == nil || mycli.messageRepository == nil {
 		return
@@ -1666,12 +1673,22 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 		postMap["data"] = dataMap
 
 		if mycli.config.DatabaseSaveMessages {
+			instanceId := ""
+			if mycli.Instance != nil {
+				instanceId = mycli.Instance.Id
+			}
 			message := message_model.Message{
-				MessageID: evt.Info.ID,
-				Timestamp: evt.Info.Timestamp.Format("2006-01-02 15:04:05"),
-				Status:    "Received",
-				Source:    evt.Info.Chat.ToNonAD().User,
-				Referral:  referral,
+				MessageID:   evt.Info.ID,
+				InstanceId:  instanceId,
+				Direction:   message_model.DirectionInbound,
+				Timestamp:   evt.Info.Timestamp.Format("2006-01-02 15:04:05"),
+				Status:      "Received",
+				Source:      evt.Info.Chat.ToNonAD().User,
+				ChatJID:     evt.Info.Chat.String(),
+				SenderJID:   evt.Info.Sender.String(),
+				MessageType: string(evt.Info.Type),
+				IsGroup:     evt.Info.IsGroup,
+				Referral:    referral,
 			}
 
 			mycli.persistMessageAsync(message)
@@ -1801,9 +1818,11 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 					var message message_model.Message
 
 					message.MessageID = v
+					message.InstanceId = mycli.currentInstanceId()
 					message.Timestamp = evt.Timestamp.Format("2006-01-02 15:04:05")
 					message.Status = "Read"
 					message.Source = evt.Chat.ToNonAD().User
+					message.ChatJID = evt.Chat.String()
 
 					if mycli.config.DatabaseSaveMessages {
 						mycli.persistMessageAsync(message)
@@ -1818,9 +1837,11 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 			var message message_model.Message
 
 			message.MessageID = evt.MessageIDs[0]
+			message.InstanceId = mycli.currentInstanceId()
 			message.Timestamp = evt.Timestamp.Format("2006-01-02 15:04:05")
 			message.Status = "Delivered"
 			message.Source = evt.Chat.ToNonAD().User
+			message.ChatJID = evt.Chat.String()
 
 			messageKey := fmt.Sprintf("%s_%s_%s", mycli.userID, evt.MessageIDs[0], "Delivered")
 			if _, found := mycli.processedMessages.Get(messageKey); found {

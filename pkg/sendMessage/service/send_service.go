@@ -24,6 +24,8 @@ import (
 	config "github.com/evolution-foundation/evolution-go/pkg/config"
 	instance_model "github.com/evolution-foundation/evolution-go/pkg/instance/model"
 	logger_wrapper "github.com/evolution-foundation/evolution-go/pkg/logger"
+	message_model "github.com/evolution-foundation/evolution-go/pkg/message/model"
+	message_repository "github.com/evolution-foundation/evolution-go/pkg/message/repository"
 	"github.com/evolution-foundation/evolution-go/pkg/utils"
 	whatsmeow_service "github.com/evolution-foundation/evolution-go/pkg/whatsmeow/service"
 	"github.com/gabriel-vasile/mimetype"
@@ -53,10 +55,35 @@ type SendService interface {
 }
 
 type sendService struct {
-	clientPointer    map[string]*whatsmeow.Client
-	whatsmeowService whatsmeow_service.WhatsmeowService
-	config           *config.Config
-	loggerWrapper    *logger_wrapper.LoggerManager
+	clientPointer     map[string]*whatsmeow.Client
+	whatsmeowService  whatsmeow_service.WhatsmeowService
+	messageRepository message_repository.MessageRepository
+	config            *config.Config
+	loggerWrapper     *logger_wrapper.LoggerManager
+}
+
+func (s *sendService) persistOutbound(instance *instance_model.Instance, recipient types.JID, messageID, messageType, status string, latencyMs int64, errText string) {
+	if !s.config.DatabaseSaveMessages || s.messageRepository == nil || instance == nil {
+		return
+	}
+	msg := message_model.Message{
+		MessageID:   messageID,
+		InstanceId:  instance.Id,
+		Direction:   message_model.DirectionOutbound,
+		Timestamp:   time.Now().Format("2006-01-02 15:04:05"),
+		Status:      status,
+		Source:      recipient.ToNonAD().User,
+		ChatJID:     recipient.String(),
+		MessageType: messageType,
+		IsGroup:     recipient.Server == types.GroupServer,
+		LatencyMs:   latencyMs,
+		Error:       errText,
+	}
+	go func() {
+		if err := s.messageRepository.InsertMessage(msg); err != nil {
+			s.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Failed to persist outbound message telemetry: %v", instance.Id, err)
+		}
+	}()
 }
 
 type SendDataStruct struct {
@@ -2348,6 +2375,7 @@ func (s *sendService) SendList(data *ListStruct, instance *instance_model.Instan
 }
 
 func (s *sendService) SendMessage(instance *instance_model.Instance, msg *waE2E.Message, messageType string, data *SendDataStruct) (*MessageSendStruct, error) {
+	startedAt := time.Now()
 	s.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] SendMessage called for number: %s, type: %s", instance.Id, data.Number, messageType)
 
 	recipient, err := s.validateAndCheckUserExists(data.Number, data.FormatJid, &data.Quoted.MessageID, &data.Quoted.MessageID, instance)
@@ -2773,8 +2801,11 @@ func (s *sendService) SendMessage(instance *instance_model.Instance, msg *waE2E.
 	response, err := s.clientPointer[instance.Id].SendMessage(context.Background(), recipient, msg, sendExtra)
 	if err != nil {
 		s.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Error sending message: %v", instance.Id, err)
+		s.persistOutbound(instance, recipient, message, messageType, "Failed", time.Since(startedAt).Milliseconds(), err.Error())
 		return nil, err
 	}
+
+	s.persistOutbound(instance, recipient, message, messageType, "Sent", time.Since(startedAt).Milliseconds(), "")
 
 	s.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Message sent successfully! ServerID: %d", instance.Id, response.ServerID)
 
@@ -3368,13 +3399,15 @@ func (s *sendService) sendStatusWebhook(messageSent *MessageSendStruct, instance
 func NewSendService(
 	clientPointer map[string]*whatsmeow.Client,
 	whatsmeowService whatsmeow_service.WhatsmeowService,
+	messageRepository message_repository.MessageRepository,
 	config *config.Config,
 	loggerWrapper *logger_wrapper.LoggerManager,
 ) SendService {
 	return &sendService{
-		clientPointer:    clientPointer,
-		whatsmeowService: whatsmeowService,
-		config:           config,
-		loggerWrapper:    loggerWrapper,
+		clientPointer:     clientPointer,
+		whatsmeowService:  whatsmeowService,
+		messageRepository: messageRepository,
+		config:            config,
+		loggerWrapper:     loggerWrapper,
 	}
 }
