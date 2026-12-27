@@ -1688,6 +1688,7 @@ func (mycli *MyClient) myEventHandler(rawEvt interface{}) {
 				SenderJID:   evt.Info.Sender.String(),
 				MessageType: string(evt.Info.Type),
 				IsGroup:     evt.Info.IsGroup,
+				Content:     message_model.ExtractContent(evt.Message),
 				Referral:    referral,
 			}
 
@@ -2371,14 +2372,68 @@ func (w *whatsmeowService) sendToQueueOrWebhook(instance *instance_model.Instanc
 		w.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Message sent to websocket successfully", instance.Id)
 	}
 
+	msgID := extractMessageIDFromPayload(jsonData)
+
 	if instance.Webhook != "" && instance.Webhook != "disabled" {
-		err := w.webhookProducer.Produce(queueName, jsonData, instance.Webhook, instance.Id)
-		if err != nil {
-			w.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Failed to send message to webhook: %s", instance.Id, err)
-			return
+		if msgID != "" {
+			if err := w.messageRepository.UpdateWebhookStatus(msgID, "PENDING", instance.Webhook); err != nil {
+				w.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Failed to mark webhook pending: %v", instance.Id, err)
+			}
+		}
+
+		if cbProducer, ok := w.webhookProducer.(producer_interfaces.WebhookCallbackProducer); ok && msgID != "" {
+			err := cbProducer.ProduceWithCallback(queueName, jsonData, instance.Webhook, instance.Id, func(res producer_interfaces.WebhookResult) {
+				if res.URL != instance.Webhook {
+					return
+				}
+				status := "SENT"
+				if !res.Success {
+					status = "FAILED"
+				}
+				if err := w.messageRepository.UpdateWebhookResult(msgID, res.URL, status, res.Attempts, res.StatusCode, res.Error); err != nil {
+					w.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Failed to update webhook result: %v", instance.Id, err)
+				}
+			})
+			if err != nil {
+				w.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Failed to send message to webhook: %s", instance.Id, err)
+				return
+			}
+		} else {
+			err := w.webhookProducer.Produce(queueName, jsonData, instance.Webhook, instance.Id)
+			if err != nil {
+				w.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Failed to send message to webhook: %s", instance.Id, err)
+				return
+			}
 		}
 		w.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Message sent to webhook successfully", instance.Id)
+	} else if msgID != "" {
+		if err := w.messageRepository.UpdateWebhookStatus(msgID, "NOT_CONFIGURED", ""); err != nil {
+			w.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Failed to mark webhook not configured: %v", instance.Id, err)
+		}
 	}
+}
+
+func extractMessageIDFromPayload(jsonData []byte) string {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(jsonData, &payload); err != nil {
+		return ""
+	}
+	data, ok := payload["data"].(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	if id, ok := data["ID"].(string); ok && id != "" {
+		return id
+	}
+	if info, ok := data["Info"].(map[string]interface{}); ok {
+		if id, ok := info["ID"].(string); ok && id != "" {
+			return id
+		}
+	}
+	if id, ok := data["messageId"].(string); ok {
+		return id
+	}
+	return ""
 }
 
 func (w whatsmeowService) StartInstance(instanceId string) error {

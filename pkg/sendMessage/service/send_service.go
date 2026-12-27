@@ -62,7 +62,7 @@ type sendService struct {
 	loggerWrapper     *logger_wrapper.LoggerManager
 }
 
-func (s *sendService) persistOutbound(instance *instance_model.Instance, recipient types.JID, messageID, messageType, status string, latencyMs int64, errText string) {
+func (s *sendService) persistOutbound(instance *instance_model.Instance, recipient types.JID, messageID, messageType, status, content string, latencyMs int64, errText string) {
 	if !s.config.DatabaseSaveMessages || s.messageRepository == nil || instance == nil {
 		return
 	}
@@ -76,6 +76,7 @@ func (s *sendService) persistOutbound(instance *instance_model.Instance, recipie
 		ChatJID:     recipient.String(),
 		MessageType: messageType,
 		IsGroup:     recipient.Server == types.GroupServer,
+		Content:     content,
 		LatencyMs:   latencyMs,
 		Error:       errText,
 	}
@@ -2801,11 +2802,11 @@ func (s *sendService) SendMessage(instance *instance_model.Instance, msg *waE2E.
 	response, err := s.clientPointer[instance.Id].SendMessage(context.Background(), recipient, msg, sendExtra)
 	if err != nil {
 		s.loggerWrapper.GetLogger(instance.Id).LogError("[%s] Error sending message: %v", instance.Id, err)
-		s.persistOutbound(instance, recipient, message, messageType, "Failed", time.Since(startedAt).Milliseconds(), err.Error())
+		s.persistOutbound(instance, recipient, message, messageType, "Failed", message_model.ExtractContent(msg), time.Since(startedAt).Milliseconds(), err.Error())
 		return nil, err
 	}
 
-	s.persistOutbound(instance, recipient, message, messageType, "Sent", time.Since(startedAt).Milliseconds(), "")
+	s.persistOutbound(instance, recipient, message, messageType, "Sent", message_model.ExtractContent(msg), time.Since(startedAt).Milliseconds(), "")
 
 	s.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Message sent successfully! ServerID: %d", instance.Id, response.ServerID)
 

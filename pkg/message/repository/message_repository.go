@@ -9,13 +9,14 @@ import (
 )
 
 type MessageFilter struct {
-	InstanceId string
-	Direction  string
-	Status     string
-	From       *time.Time
-	To         *time.Time
-	Limit      int
-	Offset     int
+	InstanceId    string
+	Direction     string
+	Status        string
+	WebhookStatus string
+	From          *time.Time
+	To            *time.Time
+	Limit         int
+	Offset        int
 }
 
 type MessageSummary struct {
@@ -37,6 +38,9 @@ type MessageRepository interface {
 	GetLatestMessageID(source string) (string, string, error)
 	ListMessages(filter MessageFilter) ([]message_model.Message, int64, error)
 	MessageSummary(filter MessageFilter) (MessageSummary, error)
+	UpdateContent(messageID, content string) error
+	UpdateWebhookStatus(messageID, status, url string) error
+	UpdateWebhookResult(messageID, url, status string, attempts, statusCode int, errText string) error
 }
 
 type messageRepository struct {
@@ -100,6 +104,9 @@ func (m *messageRepository) buildQuery(filter MessageFilter) *gorm.DB {
 	}
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
+	}
+	if filter.WebhookStatus != "" {
+		query = query.Where("webhook_status = ?", filter.WebhookStatus)
 	}
 	if filter.From != nil {
 		query = query.Where("created_at >= ?", *filter.From)
@@ -181,6 +188,53 @@ func (m *messageRepository) MessageSummary(filter MessageFilter) (MessageSummary
 	summary.AvgLatencyMs = avg.Avg
 
 	return summary, nil
+}
+
+func (m *messageRepository) UpdateContent(messageID, content string) error {
+	return m.db.Model(&message_model.Message{}).
+		Where("message_id = ?", messageID).
+		Updates(map[string]interface{}{"content": content}).Error
+}
+
+func (m *messageRepository) UpdateWebhookStatus(messageID, status, url string) error {
+	return m.db.Model(&message_model.Message{}).
+		Where("message_id = ?", messageID).
+		Updates(map[string]interface{}{"webhook_status": status, "webhook_url": url}).Error
+}
+
+func (m *messageRepository) UpdateWebhookResult(messageID, url, status string, attempts, statusCode int, errText string) error {
+	updates := map[string]interface{}{
+		"webhook_status":      status,
+		"webhook_url":         url,
+		"webhook_attempts":    attempts,
+		"webhook_status_code": statusCode,
+		"webhook_error":       errText,
+	}
+	for i := 0; i < 10; i++ {
+		res := m.db.Model(&message_model.Message{}).
+			Where("message_id = ?", messageID).
+			Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected > 0 {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	stub := message_model.Message{
+		MessageID:         messageID,
+		WebhookStatus:     status,
+		WebhookUrl:        url,
+		WebhookAttempts:   attempts,
+		WebhookStatusCode: statusCode,
+		WebhookError:      errText,
+	}
+	return m.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "message_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"webhook_status", "webhook_url", "webhook_attempts", "webhook_status_code", "webhook_error"}),
+	}).Create(&stub).Error
 }
 
 func NewMessageRepository(db *gorm.DB) MessageRepository {

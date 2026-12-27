@@ -75,6 +75,16 @@
           <option value="Failed">Failed</option>
         </select>
       </div>
+      <div class="grow">
+        <label for="webhook_status">Webhook</label>
+        <select id="webhook_status">
+          <option value="">Todos</option>
+          <option value="PENDING">PENDING</option>
+          <option value="SENT">SENT</option>
+          <option value="FAILED">FAILED</option>
+          <option value="NOT_CONFIGURED">NOT_CONFIGURED</option>
+        </select>
+      </div>
       <div>
         <label for="from">De</label>
         <input id="from" type="date" />
@@ -108,13 +118,15 @@
             <th>Chat</th>
             <th>Remetente</th>
             <th>Tipo</th>
+            <th>Mensagem</th>
+            <th>Webhook</th>
             <th>Grupo</th>
             <th>Latência</th>
             <th>Erro</th>
           </tr>
         </thead>
         <tbody id="rows">
-          <tr><td colspan="9" class="muted">Informe a API key e clique em Carregar.</td></tr>
+          <tr><td colspan="11" class="muted">Informe a API key e clique em Carregar.</td></tr>
         </tbody>
       </table>
     </div>
@@ -145,6 +157,7 @@ function buildQuery() {
   const p = new URLSearchParams();
   if ($('direction').value) p.set('direction', $('direction').value);
   if ($('status').value) p.set('status', $('status').value);
+  if ($('webhook_status').value) p.set('webhook_status', $('webhook_status').value);
   if ($('from').value) p.set('from', $('from').value);
   if ($('to').value) p.set('to', $('to').value);
   p.set('limit', LIMIT);
@@ -174,7 +187,7 @@ function esc(v) {
 function renderRows(messages) {
   const tb = $('rows');
   if (!messages.length) {
-    tb.innerHTML = '<tr><td colspan="9" class="muted">Nenhuma mensagem encontrada para os filtros.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="11" class="muted">Nenhuma mensagem encontrada para os filtros.</td></tr>';
     return;
   }
   tb.innerHTML = messages.map(m => `
@@ -185,6 +198,8 @@ function renderRows(messages) {
       <td>${esc(m.chat_jid || m.source || '–')}</td>
       <td>${esc(m.sender_jid || '–')}</td>
       <td>${esc(m.message_type || '–')}</td>
+      <td>${esc(m.content) || '<span class="muted">–</span>'}</td>
+      <td><span class="pill ${m.webhook_status === 'SENT' ? 'OUTBOUND' : (m.webhook_status === 'FAILED' ? 'Failed' : '')}" title="${esc([m.webhook_url, m.webhook_status_code ? 'HTTP ' + m.webhook_status_code : '', m.webhook_attempts ? 'tentativas: ' + m.webhook_attempts : '', m.webhook_error].filter(Boolean).join(' | '))}">${esc(m.webhook_status || '–')}</span></td>
       <td>${m.is_group ? 'Sim' : 'Não'}</td>
       <td>${m.latency_ms ? m.latency_ms + ' ms' : '–'}</td>
       <td class="err" title="${esc(m.error || '')}">${esc(m.error || '')}</td>

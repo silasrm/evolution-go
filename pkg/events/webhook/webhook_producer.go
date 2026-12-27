@@ -34,6 +34,16 @@ func (p *webhookProducer) Produce(
 	webhookUrl string,
 	userID string,
 ) error {
+	return p.ProduceWithCallback(queueName, payload, webhookUrl, userID, nil)
+}
+
+func (p *webhookProducer) ProduceWithCallback(
+	queueName string,
+	payload []byte,
+	webhookUrl string,
+	userID string,
+	cb func(producer_interfaces.WebhookResult),
+) error {
 	splitQueue := strings.Split(queueName, ".")
 
 	if len(splitQueue) < 2 {
@@ -41,27 +51,39 @@ func (p *webhookProducer) Produce(
 	}
 
 	if p.url != "" {
-		go p.sendWebhookWithRetry(p.url, payload, 5, 30*time.Second, userID)
+		go p.sendWebhookWithRetry(p.url, payload, 5, 30*time.Second, userID, cb)
 	}
 	if webhookUrl != "" {
-		go p.sendWebhookWithRetry(webhookUrl, payload, 5, 30*time.Second, userID)
+		go p.sendWebhookWithRetry(webhookUrl, payload, 5, 30*time.Second, userID, cb)
 	}
 
 	return nil
 }
 
-func (p *webhookProducer) sendWebhookWithRetry(url string, body []byte, maxRetries int, retryInterval time.Duration, userID string) {
+func (p *webhookProducer) sendWebhookWithRetry(url string, body []byte, maxRetries int, retryInterval time.Duration, userID string, cb func(producer_interfaces.WebhookResult)) {
+	lastErr := ""
+	lastStatus := 0
 	for i := 0; i < maxRetries; i++ {
 		err, responseBody, statusCode := p.sendWebhook(url, body, userID)
 		if err == nil {
 			p.loggerWrapper.GetLogger(userID).LogInfo("[%s] webhook sent successfully - url: %s, status: %d, response: %s", userID, url, statusCode, string(responseBody))
+			if cb != nil {
+				cb(producer_interfaces.WebhookResult{URL: url, Success: true, StatusCode: statusCode, Attempts: i + 1})
+			}
 			return
 		}
+		lastErr = err.Error()
+		lastStatus = statusCode
 		p.loggerWrapper.GetLogger(userID).LogWarn("[%s] webhook failed - url: %s, attempt: %d, error: %v", userID, url, i+1, err)
 
-		time.Sleep(retryInterval)
+		if i < maxRetries-1 {
+			time.Sleep(retryInterval)
+		}
 	}
 	p.loggerWrapper.GetLogger(userID).LogError("[%s] webhook failed after maximum retries - url: %s", userID, url)
+	if cb != nil {
+		cb(producer_interfaces.WebhookResult{URL: url, Success: false, StatusCode: lastStatus, Attempts: maxRetries, Error: lastErr})
+	}
 }
 
 func (p *webhookProducer) sendWebhook(url string, body []byte, userID string) (error, []byte, int) {

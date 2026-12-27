@@ -39,9 +39,10 @@ func currentInstance(ctx *gin.Context) *instance_model.Instance {
 
 func parseFilters(ctx *gin.Context, instanceId string) message_repository.MessageFilter {
 	filter := message_repository.MessageFilter{
-		InstanceId: instanceId,
-		Direction:  ctx.Query("direction"),
-		Status:     ctx.Query("status"),
+		InstanceId:    instanceId,
+		Direction:     ctx.Query("direction"),
+		Status:        ctx.Query("status"),
+		WebhookStatus: ctx.Query("webhook_status"),
 	}
 
 	if from := ctx.Query("from"); from != "" {
