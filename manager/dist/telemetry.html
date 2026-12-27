@@ -240,7 +240,13 @@ async function load() {
   }
 }
 
-$('apikey').value = localStorage.getItem('evo_telemetry_apikey') || '';
+function savedManagerKey() {
+  try {
+    const auth = JSON.parse(localStorage.getItem('evolution-auth') || '{}');
+    return auth.apiKey || '';
+  } catch (e) { return ''; }
+}
+$('apikey').value = localStorage.getItem('evo_telemetry_apikey') || savedManagerKey() || '';
 $('apikey').addEventListener('change', () => localStorage.setItem('evo_telemetry_apikey', apiKey()));
 $('btnLoad').addEventListener('click', () => { offset = 0; localStorage.setItem('evo_telemetry_apikey', apiKey()); load(); });
 $('btnPrev').addEventListener('click', () => { offset = Math.max(0, offset - LIMIT); load(); });
